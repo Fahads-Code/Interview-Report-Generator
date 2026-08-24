@@ -1,0 +1,15 @@
+[33m[nodemon] 3.1.14[39m
+[33m[nodemon] to restart at any time, enter `rs`[39m
+[33m[nodemon] watching path(s): *.*[39m
+[33m[nodemon] watching extensions: js,mjs,cjs,json[39m
+[32m[nodemon] starting `node app.js`[39m
+◇ injected env (4) from .env // tip: ⌁ auth for agents [www.vestauth.com]
+Running locally on port 3000
+Database connected successfully!
+✅ Resume PDF saved to disk
+[32m[nodemon] restarting due to changes...[39m
+[32m[nodemon] restarting due to changes...[39m
+[32m[nodemon] starting `node app.js`[39m
+◇ injected env (4) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
+Running locally on port 3000
+Database connected successfully!

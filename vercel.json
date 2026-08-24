@@ -3,7 +3,8 @@
   "builds": [
     {
       "src": "backend/app.js",
-      "use": "@vercel/node"
+      "use": "@vercel/node",
+      "config": { "memory": 1024, "maxDuration": 60 }
     },
     {
       "src": "frontend/package.json",
@@ -11,12 +12,6 @@
       "config": { "distDir": "dist" }
     }
   ],
-  "functions": {
-    "backend/app.js": {
-      "memory": 1024,
-      "maxDuration": 60
-    }
-  },
   "routes": [
     {
       "src": "/api/(.*)",

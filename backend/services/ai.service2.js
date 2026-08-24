@@ -7,6 +7,105 @@ const groq = new Groq({
     apiKey: process.env.GROK_GENAI_API_KEY
 });
 
+// Free tier TPM (8000) fit rahne ke liye bade inputs ko chhota karta hai
+function truncateText(text, maxChars) {
+    if (!text) return "";
+    const s = String(text);
+    return s.length > maxChars ? s.slice(0, maxChars) : s;
+}
+
+// Compact schema: poora JSON.stringify bhejne se tokens bachte hain
+const reportPromptSchema = `{
+  "matchScore": <number 0-100>,
+  "title": "<job title>",
+  "technicalQuestions": [{ "question": "...", "intention": "...", "answer": "..." }],
+  "behavioralQuestions": [{ "question": "...", "intention": "...", "answer": "..." }],
+  "skillGaps": [{ "skill": "...", "severity": "low|medium|high" }],
+  "preprationPlans": [{ "day": 1, "focus": "...", "tasks": ["..."] }]
+}`;
+
+const resumePromptSchema = `{
+  "name": "...", "title": "...", "phone": "...", "email": "...", "location": "...", "github": "...",
+  "summary": ["exactly 3 short lines"],
+  "competencies": ["exactly 12 skills"],
+  "experience": [{ "role": "...", "company": "...", "dates": "...", "bullets": ["max 12 words each"] }],
+  "projects": [{ "name": "...", "stack": "...", "link": "...", "bullets": ["max 12 words each"] }],
+  "education": "Degree | Institution | Year",
+  "skills": { "frontend": "...", "backend": "...", "database": "...", "tools": "...", "deployment": "..." }
+}`;
+
+// Helper Function: Codeblock cleanup aur Safe JSON Parsing
+function parseAIJsonResponse(rawText) {
+    let cleaned = rawText.trim();
+    // 1. Remove <think> reasoning blocks
+    cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    // 2. Strip markdown blocks
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+
+    // 3. Extract exact JSON payload
+    const firstBrace = cleaned.indexOf("{");
+    let lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace !== -1) {
+        cleaned = cleaned.substring(firstBrace, lastBrace + 1);
+    }
+
+    try {
+        return JSON.parse(cleaned);
+    } catch (err) {
+        // 4. Fallback: truncated JSON ko repair karne ki koshish
+        const repaired = repairTruncatedJson(cleaned);
+        if (repaired) return repaired;
+        throw err;
+    }
+}
+
+// Agar AI ka response max_tokens ki wajah se cut jaye to yeh open strings/arrays/objects close karke valid banata hai
+function repairTruncatedJson(text) {
+    if (!text.startsWith("{")) return null;
+
+    const stack = [];
+    let inString = false;
+    let escaped = false;
+
+    for (const ch of text) {
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (ch === "\\") {
+                escaped = true;
+            } else if (ch === '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (ch === '"') {
+            inString = true;
+        } else if (ch === "{" || ch === "[") {
+            stack.push(ch);
+        } else if (ch === "}" || ch === "]") {
+            stack.pop();
+        }
+    }
+
+    let repaired = text;
+    if (inString) {
+        // Trailing incomplete string ya escape sequence hatao phir band karo
+        repaired = repaired.replace(/\\+$/, "");
+        repaired += '"';
+    }
+    // Trailing comma/incomplete token hatao
+    repaired = repaired.replace(/,\s*$/, "");
+    while (stack.length > 0) {
+        repaired += stack.pop() === "{" ? "}" : "]";
+    }
+
+    try {
+        return JSON.parse(repaired);
+    } catch (err) {
+        return null;
+    }
+}
+
 const actualSchema = {
     type: "object",
     additionalProperties: false,
@@ -87,13 +186,13 @@ const resumeSchema = {
     additionalProperties: false,
     required: ["name", "title", "phone", "email", "location", "github", "summary", "competencies", "experience", "projects", "education", "skills"],
     properties: {
-        name:         { type: "string" },
-        title:        { type: "string" },
-        phone:        { type: "string" },
-        email:        { type: "string" },
-        location:     { type: "string" },
-        github:       { type: "string" },
-        summary:      { type: "array", items: { type: "string" }, description: "Exactly 3 lines" },
+        name: { type: "string" },
+        title: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+        location: { type: "string" },
+        github: { type: "string" },
+        summary: { type: "array", items: { type: "string" }, description: "Exactly 3 lines" },
         competencies: { type: "array", items: { type: "string" }, description: "Exactly 12 skills" },
         experience: {
             type: "array",
@@ -102,9 +201,9 @@ const resumeSchema = {
                 additionalProperties: false,
                 required: ["role", "company", "dates", "bullets"],
                 properties: {
-                    role:    { type: "string" },
+                    role: { type: "string" },
                     company: { type: "string" },
-                    dates:   { type: "string" },
+                    dates: { type: "string" },
                     bullets: { type: "array", items: { type: "string" } }
                 }
             }
@@ -116,9 +215,9 @@ const resumeSchema = {
                 additionalProperties: false,
                 required: ["name", "stack", "link", "bullets"],
                 properties: {
-                    name:    { type: "string" },
-                    stack:   { type: "string" },
-                    link:    { type: "string" },
+                    name: { type: "string" },
+                    stack: { type: "string" },
+                    link: { type: "string" },
                     bullets: { type: "array", items: { type: "string" } }
                 }
             }
@@ -129,10 +228,10 @@ const resumeSchema = {
             additionalProperties: false,
             required: ["frontend", "backend", "database", "tools", "deployment"],
             properties: {
-                frontend:   { type: "string" },
-                backend:    { type: "string" },
-                database:   { type: "string" },
-                tools:      { type: "string" },
+                frontend: { type: "string" },
+                backend: { type: "string" },
+                database: { type: "string" },
+                tools: { type: "string" },
                 deployment: { type: "string" }
             }
         }
@@ -142,49 +241,34 @@ const resumeSchema = {
 async function generateInterviewReport({ resume, jobDescription, selfDescription }) {
     try {
         const response = await groq.chat.completions.create({
-            model: "meta-llama/llama-4-scout-17b-16e-instruct",
+            model: "openai/gpt-oss-120b",
+            reasoning_effort: "low",
             messages: [
                 {
                     role: "system",
-                    content: `You are a world-class HR Interviewer and Industry Expert with 20+ years of experience.
+                    content: `You are a world-class HR Interviewer. Return ONLY complete valid raw JSON matching EXACTLY this structure:
+${reportPromptSchema}
 
-CRITICAL: Return ONLY valid JSON. No explanation. No extra text outside JSON.
-
-!!MOST IMPORTANT RULE!! — LANGUAGE:
-Every single string value in the entire JSON MUST be written in English.
-Professional, clear, and concise English only.
-Technical terms (React, SQL, API, ERP) should be used naturally inside sentences.
-
-YOUR RULES:
-- Read the resume and job description carefully and auto-detect the relevant field
-- Every question must be directly tied to the candidate's SPECIFIC resume skills — no generic questions
-- Consider 2024-2025 industry trends and standards
-- TECHNICAL QUESTIONS: Exactly 5
-- BEHAVIORAL QUESTIONS: Exactly 5 — covering distinct dimensions: teamwork, conflict, failure, success, and pressure. Each answer must contain a real, detailed STAR story
-- SKILL GAPS: Exactly 6 — must be field-specific and actionable
-- PREPARATION PLAN: Exactly 7 days — focused on weak areas with measurable daily goals
-- matchScore: Resume vs job description alignment score (0-100)
-
-Return ONLY the JSON. No extra text.`
+STRICT RULES:
+- DO NOT use ellipses (...), shortcuts, or placeholders like [...5...].
+- DO NOT include <think> tags or reasoning text.
+- Fill out ALL fields with complete, detailed English strings.
+- technicalQuestions: EXACTLY 5 items.
+- behavioralQuestions: EXACTLY 5 items.
+- skillGaps: EXACTLY 6 items.
+- preprationPlans: EXACTLY 7 items (day 1 to 7).`
                 },
                 {
                     role: "user",
-                    content: `Job Description: ${jobDescription}\nCandidate Resume: ${resume}\nCandidate Self-Description: ${selfDescription}`
+                    content: `Job Description: ${truncateText(jobDescription, 1500)}\nCandidate Resume: ${truncateText(resume, 6000)}\nCandidate Self-Description: ${truncateText(selfDescription, 1000)}`
                 }
             ],
-            response_format: {
-                type: "json_schema",
-                json_schema: {
-                    name: "interviewReport",
-                    strict: true,
-                    schema: actualSchema
-                }
-            },
-            temperature: 0.7,
+            temperature: 0.1,
+            max_tokens: 5200
         });
 
-        const reportData = JSON.parse(response.choices[0].message.content);
-        return reportData;
+        const raw = response.choices[0].message.content;
+        return parseAIJsonResponse(raw);
 
     } catch (error) {
         console.error("Groq API Error:", error.message);
@@ -192,9 +276,22 @@ Return ONLY the JSON. No extra text.`
     }
 }
 
-// ─────────────────────────────────────────────────────────────
-// PDF HELPER: Text ko wrap karke lines mein todna
-// ─────────────────────────────────────────────────────────────
+// PDF standard fonts (WinAnsi) unsupported Unicode characters ko safe characters mein convert karta hai
+function sanitizePdfText(text) {
+    if (text === null || text === undefined) return "";
+    return String(text)
+        .replace(/[\u2010-\u2015\u2212]/g, "-")
+        .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'")
+        .replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
+        .replace(/\u2026/g, "...")
+        .replace(/[\u2022\u25AA\u25CF\u25E6\u2043]/g, "-")
+        .replace(/[\u2190-\u2195]/g, "->")
+        .replace(/[\u00A0\u2007\u202F\u2009\u200A]/g, " ")
+        .replace(/\u2028|\u2029|\r/g, "\n")
+        // Baaki jo WinAnsi encode na ho sake woh hata do
+        .replace(/[^\x20-\x7E\xA9\xAE\xB0\xB1\xD7\xF7\n]/g, "");
+}
+
 function wrapText(text, font, fontSize, maxWidth) {
     const words = text.split(" ");
     const lines = [];
@@ -214,17 +311,6 @@ function wrapText(text, font, fontSize, maxWidth) {
     return lines;
 }
 
-// ─────────────────────────────────────────────────────────────
-// PDF HELPER: Text draw karo, y position return karo
-// ─────────────────────────────────────────────────────────────
-function drawText(page, text, x, y, font, size, color = rgb(0.06, 0.09, 0.16)) {
-    page.drawText(text, { x, y, font, size, color });
-    return y;
-}
-
-// ─────────────────────────────────────────────────────────────
-// PDF HELPER: Section heading draw karo
-// ─────────────────────────────────────────────────────────────
 function drawSection(page, title, y, boldFont, pageWidth, margin) {
     y -= 14;
     page.drawText(title.toUpperCase(), {
@@ -236,7 +322,7 @@ function drawSection(page, title, y, boldFont, pageWidth, margin) {
     y -= 5;
     page.drawLine({
         start: { x: margin, y },
-        end:   { x: pageWidth - margin, y },
+        end: { x: pageWidth - margin, y },
         thickness: 0.5,
         color: rgb(0.82, 0.84, 0.87)
     });
@@ -244,106 +330,114 @@ function drawSection(page, title, y, boldFont, pageWidth, margin) {
     return y;
 }
 
+// AI se mile resume data ki saari strings ko PDF-safe banata hai
+function sanitizeResumeData(data) {
+    const s = sanitizePdfText;
+    return {
+        ...data,
+        name: s(data.name),
+        title: s(data.title),
+        phone: s(data.phone),
+        email: s(data.email),
+        location: s(data.location),
+        github: s(data.github),
+        summary: (data.summary || []).map(s),
+        competencies: (data.competencies || []).map(s),
+        experience: (data.experience || []).map(e => ({
+            ...e,
+            role: s(e.role),
+            company: s(e.company),
+            dates: s(e.dates),
+            bullets: (e.bullets || []).map(s)
+        })),
+        projects: (data.projects || []).map(p => ({
+            ...p,
+            name: s(p.name),
+            stack: s(p.stack),
+            link: s(p.link),
+            bullets: (p.bullets || []).map(s)
+        })),
+        education: s(data.education),
+        skills: {
+            frontend: s(data.skills?.frontend),
+            backend: s(data.skills?.backend),
+            database: s(data.skills?.database),
+            tools: s(data.skills?.tools),
+            deployment: s(data.skills?.deployment)
+        }
+    };
+}
+
 async function generateResumePdf({ resume, jobDescription, selfDescription, outputPath }) {
     const finalOutputPath = outputPath || path.join(process.cwd(), "resume.pdf");
 
     try {
-        // ─────────────────────────────────────────────
-        // STEP 1: AI SE STRUCTURED JSON RESUME GENERATE KARO
-        // ─────────────────────────────────────────────
         const response = await groq.chat.completions.create({
-            model: "meta-llama/llama-4-scout-17b-16e-instruct",
+            model: "openai/gpt-oss-120b",
+            reasoning_effort: "low",
             messages: [
                 {
                     role: "system",
-                    content: `You are an elite executive resume writer. Generate a structured JSON resume.
+                    content: `You are an elite executive resume writer. Generate ONLY complete raw JSON matching EXACTLY this structure:
+${resumePromptSchema}
 
-RULES:
-- name: Full name from resume or infer from context
-- title: Job title tailored to the role
-- summary: EXACTLY 3 strings — professional identity, strongest skill with proof, unique value
-- competencies: EXACTLY 12 ATS keywords as short strings
-- experience: ONLY if real work experience exists, else empty array. MAX 2 roles, 3 bullets each
-- projects: EXACTLY 4 projects, EXACTLY 2 bullets each. Bullet: Action Verb + what built + result
-- education: Single string "Degree | Institution | Year"
-- skills: categorized, no repetition from competencies
-- All bullets MAX 12 words
-- github/phone/location: extract from resume or use empty string ""
-- Return ONLY valid JSON, no extra text`
+STRICT RULES:
+- DO NOT use ellipses (...), placeholders, or shorthand.
+- DO NOT include <think> tags.
+- summary: EXACTLY 3 strings
+- competencies: EXACTLY 12 strings
+- projects: EXACTLY 4 projects, 2 bullets each
+- All bullets MAX 12 words`
                 },
                 {
                     role: "user",
-                    content: `Job Description:\n${jobDescription}\n\nResume:\n${resume}\n\nSelf Description:\n${selfDescription}`
+                    content: `Job Description:\n${truncateText(jobDescription, 1500)}\n\nResume:\n${truncateText(resume, 6000)}\n\nSelf Description:\n${truncateText(selfDescription, 1000)}`
                 }
             ],
-            response_format: {
-                type: "json_schema",
-                json_schema: {
-                    name: "resumeData",
-                    strict: true,
-                    schema: resumeSchema
-                }
-            },
-            temperature: 0.3,
-            max_tokens: 3000
+            temperature: 0.1,
+            max_tokens: 5200
         });
 
-        // ─────────────────────────────────────────────
-        // STEP 2: JSON PARSE
-        // ─────────────────────────────────────────────
         const raw = response.choices[0].message.content;
         let data;
         try {
-            data = JSON.parse(raw);
+            data = parseAIJsonResponse(raw);
         } catch (err) {
             console.error("AI JSON parse error:", raw);
             throw new Error("Invalid AI JSON response");
         }
+        data = sanitizeResumeData(data);
 
-        // ─────────────────────────────────────────────
-        // STEP 3: PDF-LIB SE PROFESSIONAL PDF BANAO
-        // ─────────────────────────────────────────────
+        // ... baki pdf-lib code same rahega
+
         const pdfDoc = await PDFDocument.create();
         const regularFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
-        const boldFont    = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+        const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-        const pageWidth  = 595;  // A4
+        const pageWidth = 595;
         const pageHeight = 842;
-        const margin     = 40;
+        const margin = 40;
         const contentWidth = pageWidth - margin * 2;
 
         const pdfPage = pdfDoc.addPage([pageWidth, pageHeight]);
         let y = pageHeight - margin;
 
-        const dark  = rgb(0.06, 0.09, 0.16);
-        const gray  = rgb(0.28, 0.34, 0.42);
+        const dark = rgb(0.06, 0.09, 0.16);
+        const gray = rgb(0.28, 0.34, 0.42);
         const light = rgb(0.39, 0.45, 0.55);
 
-        // ── HEADER ──
-        pdfPage.drawText(data.name || "Your Name", {
-            x: margin, y,
-            font: boldFont, size: 22,
-            color: dark
-        });
+        // HEADER
+        pdfPage.drawText(data.name || "Your Name", { x: margin, y, font: boldFont, size: 22, color: dark });
         y -= 18;
 
-        pdfPage.drawText(data.title || "", {
-            x: margin, y,
-            font: regularFont, size: 11,
-            color: gray
-        });
+        pdfPage.drawText(data.title || "", { x: margin, y, font: regularFont, size: 11, color: gray });
         y -= 14;
 
-        const contact = [data.phone, data.email, data.location, data.github]
-            .filter(Boolean).join("  |  ");
-        pdfPage.drawText(contact, {
-            x: margin, y,
-            font: regularFont, size: 9,
-            color: light
-        });
+        const contact = [data.phone, data.email, data.location, data.github].filter(Boolean).join("  |  ");
+        pdfPage.drawText(contact, { x: margin, y, font: regularFont, size: 9, color: light });
         y -= 6;
 
-        // ── SUMMARY ──
+        // SUMMARY
         y = drawSection(pdfPage, "Summary", y, boldFont, pageWidth, margin);
         for (const line of (data.summary || [])) {
             const wrapped = wrapText(line, regularFont, 9.5, contentWidth);
@@ -353,36 +447,26 @@ RULES:
             }
         }
 
-        // ── CORE COMPETENCIES ──
+        // COMPETENCIES
         y = drawSection(pdfPage, "Core Competencies", y, boldFont, pageWidth, margin);
         const colW = contentWidth / 3;
         const comps = data.competencies || [];
         for (let i = 0; i < comps.length; i += 3) {
             const row = comps.slice(i, i + 3);
             row.forEach((skill, idx) => {
-                pdfPage.drawText("▪ " + skill, {
-                    x: margin + idx * colW, y,
-                    font: regularFont, size: 9,
-                    color: dark
-                });
+                pdfPage.drawText("\u2022 " + skill, { x: margin + idx * colW, y, font: regularFont, size: 9, color: dark });
             });
             y -= 13;
         }
 
-        // ── EXPERIENCE ──
+        // EXPERIENCE
         if (data.experience && data.experience.length > 0) {
             y = drawSection(pdfPage, "Experience", y, boldFont, pageWidth, margin);
             for (const exp of data.experience) {
-                pdfPage.drawText(exp.role || "", {
-                    x: margin, y, font: boldFont, size: 10, color: dark
-                });
-                pdfPage.drawText(exp.dates || "", {
-                    x: pageWidth - margin - 80, y, font: regularFont, size: 9, color: light
-                });
+                pdfPage.drawText(exp.role || "", { x: margin, y, font: boldFont, size: 10, color: dark });
+                pdfPage.drawText(exp.dates || "", { x: pageWidth - margin - 80, y, font: regularFont, size: 9, color: light });
                 y -= 13;
-                pdfPage.drawText(exp.company || "", {
-                    x: margin, y, font: regularFont, size: 9, color: gray
-                });
+                pdfPage.drawText(exp.company || "", { x: margin, y, font: regularFont, size: 9, color: gray });
                 y -= 12;
                 for (const bullet of (exp.bullets || [])) {
                     const wrapped = wrapText("• " + bullet, regularFont, 9, contentWidth - 10);
@@ -395,13 +479,11 @@ RULES:
             }
         }
 
-        // ── PROJECTS ──
+        // PROJECTS
         y = drawSection(pdfPage, "Projects", y, boldFont, pageWidth, margin);
         for (const proj of (data.projects || [])) {
             const projHeader = [proj.name, proj.stack, proj.link].filter(Boolean).join("  |  ");
-            pdfPage.drawText(projHeader, {
-                x: margin, y, font: boldFont, size: 9.5, color: dark
-            });
+            pdfPage.drawText(projHeader, { x: margin, y, font: boldFont, size: 9.5, color: dark });
             y -= 12;
             for (const bullet of (proj.bullets || [])) {
                 const wrapped = wrapText("• " + bullet, regularFont, 9, contentWidth - 10);
@@ -413,20 +495,18 @@ RULES:
             y -= 4;
         }
 
-        // ── EDUCATION ──
+        // EDUCATION
         y = drawSection(pdfPage, "Education", y, boldFont, pageWidth, margin);
-        pdfPage.drawText(data.education || "", {
-            x: margin, y, font: regularFont, size: 9.5, color: dark
-        });
+        pdfPage.drawText(data.education || "", { x: margin, y, font: regularFont, size: 9.5, color: dark });
         y -= 16;
 
-        // ── SKILLS ──
+        // SKILLS
         y = drawSection(pdfPage, "Skills", y, boldFont, pageWidth, margin);
         const skillLines = [
-            data.skills?.frontend   ? `Frontend:   ${data.skills.frontend}`   : null,
-            data.skills?.backend    ? `Backend:    ${data.skills.backend}`    : null,
-            data.skills?.database   ? `Database:   ${data.skills.database}`   : null,
-            data.skills?.tools      ? `Tools:      ${data.skills.tools}`      : null,
+            data.skills?.frontend ? `Frontend:   ${data.skills.frontend}` : null,
+            data.skills?.backend ? `Backend:    ${data.skills.backend}` : null,
+            data.skills?.database ? `Database:   ${data.skills.database}` : null,
+            data.skills?.tools ? `Tools:      ${data.skills.tools}` : null,
             data.skills?.deployment ? `Deployment: ${data.skills.deployment}` : null,
         ].filter(Boolean);
 
@@ -438,12 +518,8 @@ RULES:
             }
         }
 
-        // ─────────────────────────────────────────────
-        // STEP 4: BUFFER RETURN KARO
-        // ─────────────────────────────────────────────
         const pdfBuffer = Buffer.from(await pdfDoc.save());
 
-        // Disk pe save karne ki koshish (Vercel pe skip hoga)
         try {
             fs.writeFileSync(finalOutputPath, pdfBuffer);
             console.log("✅ Resume PDF saved to disk");
