@@ -2,8 +2,7 @@ const userModel = require("../models/user");
 const blacklistModel = require("../models/tokenBlacklist");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
-const userModel = require('../models/user')
-const bcrypt = require('bcrypt');
+
 
 async function registerUser(req, res) {
     let { username, email, password } = req.body;
