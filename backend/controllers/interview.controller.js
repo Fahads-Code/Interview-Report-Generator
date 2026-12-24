@@ -1,7 +1,7 @@
 const path = require("path");
 const fs = require("fs");
-const pdfParse = require("pdf-parse/lib/pdf-parse.js");
-const { generateInterviewReport, generateResumePdf } = require("../services/ai.service2");
+const { PDFParse } = require("pdf-parse");
+const { generateInterviewReport, generateResumePdf, normalizeReport } = require("../services/ai.service2");
 const interviewReportModel = require("../models/interviewReport");
 
 async function interviewReport(req, res) {
@@ -12,13 +12,35 @@ async function interviewReport(req, res) {
             return res.status(400).json({ message: "Resume ya self description required hai" });
         }
 
-        const resumeContent = req.file ? await pdfParse(req.file.buffer) : null;
+        let resumeContent = null;
+        if (req.file) {
+            const parser = new PDFParse({ data: req.file.buffer });
+            try {
+                const parsed = await parser.getText();
+                resumeContent = { text: parsed.text || "" };
+            } catch (parseErr) {
+                console.error("PDF Parse Error:", parseErr.message);
+                return res.status(400).json({ message: "Invalid PDF file. Please upload a valid PDF resume." });
+            } finally {
+                await parser.destroy();
+            }
+        }
 
-        const interviewReportByAI = await generateInterviewReport({
-            resume: resumeContent?.text || "",
-            selfDescription,
-            jobDescription
-        });
+        if (!jobDescription) {
+            return res.status(400).json({ message: "Job description is required" });
+        }
+
+        let interviewReportByAI;
+        try {
+            interviewReportByAI = normalizeReport(await generateInterviewReport({
+                resume: resumeContent?.text || "",
+                selfDescription,
+                jobDescription
+            }));
+        } catch (aiErr) {
+            console.error("AI Generation Error:", aiErr.message);
+            return res.status(502).json({ message: "AI service is temporarily unavailable. Please try again." });
+        }
 
         const report = await interviewReportModel.create({
             user: req.user._id || req.user.id,
@@ -40,7 +62,8 @@ async function interviewReport(req, res) {
 
     } catch (error) {
         console.error("Interview Report Error:", error.message);
-        res.status(500).json({ message: "Failed to generate interview report" });
+        const status = error.name === "ValidationError" ? 422 : 500;
+        res.status(status).json({ message: "Failed to generate interview report", error: error.message });
     }
 }
 

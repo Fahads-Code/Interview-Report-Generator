@@ -11,7 +11,7 @@ const technicalQuestionSchema = mongoose.Schema({
     },
     answer: {
         type: String,
-        required: [true, "answer is required"],
+        default: ""
     },
 }, { _id: false })
 
@@ -51,7 +51,7 @@ const behavioralQuestionSchema = mongoose.Schema({
     },
     answer: {
         type: String,
-        required: [true, "answer is required"],
+        default: ""
     },
 }, { _id: false })
 

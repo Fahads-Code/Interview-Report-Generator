@@ -238,42 +238,105 @@ const resumeSchema = {
     }
 };
 
+const FALLBACK_ANSWER = "A model answer was not generated for this question. Use the preparation plan to structure your response.";
+
+function isCompleteReport(data) {
+    const validQuestions = (list) =>
+        Array.isArray(list) && list.length > 0 &&
+        list.every((q) => q && q.question && q.intention && q.answer);
+    return Boolean(
+        data &&
+        validQuestions(data.technicalQuestions) &&
+        validQuestions(data.behavioralQuestions) &&
+        Array.isArray(data.skillGaps) &&
+        Array.isArray(data.preprationPlans)
+    );
+}
+
+// AI truncated ya incomplete JSON bheje to bhi report save ho sake — missing fields safely fill karte hain
+function normalizeReport(data = {}) {
+    const normalizeQuestions = (list) => (Array.isArray(list) ? list : []).map((q) => ({
+        question: String(q?.question || "Interview question"),
+        intention: String(q?.intention || "Assess candidate's approach"),
+        answer: String(q?.answer || FALLBACK_ANSWER)
+    }));
+
+    const score = Number(data.matchScore);
+    return {
+        matchScore: Number.isFinite(score) ? Math.min(100, Math.max(0, score)) : 0,
+        title: String(data.title || "Interview Report"),
+        technicalQuestions: normalizeQuestions(data.technicalQuestions),
+        behavioralQuestions: normalizeQuestions(data.behavioralQuestions),
+        skillGaps: (Array.isArray(data.skillGaps) ? data.skillGaps : [])
+            .filter((g) => g && String(g.skill || "").trim())
+            .map((g) => ({
+                skill: String(g.skill).trim(),
+                severity: ["low", "medium", "high"].includes(g.severity) ? g.severity : "medium"
+            })),
+        preprationPlans: (Array.isArray(data.preprationPlans) ? data.preprationPlans : [])
+            .map((p, i) => ({
+                day: Number(p?.day) || i + 1,
+                focus: String(p?.focus || "Preparation"),
+                tasks: (Array.isArray(p?.tasks) ? p.tasks : []).map((t) => String(t))
+            }))
+    };
+}
+
 async function generateInterviewReport({ resume, jobDescription, selfDescription }) {
-    try {
-        const response = await groq.chat.completions.create({
-            model: "openai/gpt-oss-120b",
-            reasoning_effort: "low",
-            messages: [
-                {
-                    role: "system",
-                    content: `You are a world-class HR Interviewer. Return ONLY complete valid raw JSON matching EXACTLY this structure:
+    const userContent = `Job Description: ${truncateText(jobDescription, 1500)}\nCandidate Resume: ${truncateText(resume, 6000)}\nCandidate Self-Description: ${truncateText(selfDescription, 1000)}`;
+    const systemBase = `You are a world-class HR Interviewer. Return ONLY complete valid raw JSON matching EXACTLY this structure:
 ${reportPromptSchema}
 
 STRICT RULES:
 - DO NOT use ellipses (...), shortcuts, or placeholders like [...5...].
 - DO NOT include <think> tags or reasoning text.
 - Fill out ALL fields with complete, detailed English strings.
+- Every question object MUST include non-empty "question", "intention" and "answer".
 - technicalQuestions: EXACTLY 5 items.
 - behavioralQuestions: EXACTLY 5 items.
 - skillGaps: EXACTLY 6 items.
-- preprationPlans: EXACTLY 7 items (day 1 to 7).`
-                },
-                {
-                    role: "user",
-                    content: `Job Description: ${truncateText(jobDescription, 1500)}\nCandidate Resume: ${truncateText(resume, 6000)}\nCandidate Self-Description: ${truncateText(selfDescription, 1000)}`
-                }
-            ],
-            temperature: 0.1,
-            max_tokens: 5200
-        });
+- preprationPlans: EXACTLY 7 items (day 1 to 7).`;
 
-        const raw = response.choices[0].message.content;
-        return parseAIJsonResponse(raw);
+    let lastError = null;
+    let lastParsed = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const response = await groq.chat.completions.create({
+                model: "openai/gpt-oss-120b",
+                reasoning_effort: "low",
+                messages: [
+                    {
+                        role: "system",
+                        content: systemBase + (attempt === 1
+                            ? "\nIMPORTANT: Keep answers concise (1-2 sentences each) so the full JSON fits within the token limit."
+                            : "")
+                    },
+                    { role: "user", content: userContent }
+                ],
+                temperature: 0.1,
+                max_tokens: 5200
+            });
 
-    } catch (error) {
-        console.error("Groq API Error:", error.message);
-        throw new Error("Failed to generate interview report");
+            const raw = response.choices[0].message.content;
+            const parsed = parseAIJsonResponse(raw);
+            lastParsed = parsed;
+            if (isCompleteReport(parsed)) {
+                return normalizeReport(parsed);
+            }
+            console.warn("AI report incomplete, retrying with concise answers...");
+            lastError = new Error("Incomplete AI response");
+        } catch (error) {
+            console.error("Groq API Error:", error.message);
+            lastError = error;
+        }
     }
+
+    // AI do baar bhi incomplete rahe to jo data mila usse fallback answers bharkar report bana do (500 mat do)
+    console.error("AI report incomplete after retries:", lastError?.message);
+    if (lastParsed && (lastParsed.technicalQuestions?.length || lastParsed.behavioralQuestions?.length)) {
+        return normalizeReport(lastParsed);
+    }
+    throw new Error("Failed to generate interview report");
 }
 
 // PDF standard fonts (WinAnsi) unsupported Unicode characters ko safe characters mein convert karta hai
@@ -535,4 +598,4 @@ STRICT RULES:
     }
 }
 
-module.exports = { generateInterviewReport, generateResumePdf };
+module.exports = { generateInterviewReport, generateResumePdf, normalizeReport };
