@@ -63,7 +63,7 @@ export const useAuth = () => {
         const getAndSetUser = async () => {
             try {
                 const data = await getMe();
-                setuser(data.user);
+                setuser(data?.user || null);
             }
             catch (err) {
                 setuser(null);

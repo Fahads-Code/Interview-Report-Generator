@@ -2,6 +2,7 @@ const express = require("express");
 require("dotenv").config();
 const app = express();
 const db = require("./config/mongooseConnection");
+const { connectDB } = require("./config/mongooseConnection");
 const authRouter = require("./routes/auth");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
@@ -45,6 +46,20 @@ app.use(cors({
 }));
 
 app.set("view engine", "ejs");
+
+// Har /api request se pehle DB connected hona zaroori hai; agar pehla connect fail ho
+// to agla request dobara connect ki koshish karega (serverless warm container recovery).
+app.use("/api", async function (req, res, next) {
+    try {
+        await connectDB();
+        next();
+    } catch (err) {
+        return res.status(503).json({
+            message: "Database connection unavailable",
+            error: err.message
+        });
+    }
+});
 
 // Routes
 app.use("/api/auth", authRouter);

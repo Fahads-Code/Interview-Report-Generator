@@ -21,6 +21,12 @@ export async function logout(){
 }
 
 export async function getMe(){
-    const response = await axios.get(apiUrl("/auth/getMe"), { withCredentials: true });
-    return response.data;
+    try {
+        const response = await axios.get(apiUrl("/auth/getMe"), { withCredentials: true });
+        return response.data;
+    } catch (err) {
+        // Pehli visit par token nahi hota — 401 normal hai, user ko logged-out maano
+        if (err.response?.status === 401) return null;
+        throw err;
+    }
 }
