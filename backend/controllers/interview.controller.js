@@ -1,6 +1,8 @@
 const path = require("path");
 const fs = require("fs");
 const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
+// Vercel/serverless par pdf.worker.js dynamic require se miss hota hai — statically load karke global par set karte hain
+globalThis.pdfjsWorker = require("pdfjs-dist/legacy/build/pdf.worker.js");
 const pdfParse = require("pdf-parse/lib/pdf-parse.js");
 
 // Modern PDFs bhi Node/Vercel par text extract karne ke liye pdfjs legacy + pdf-parse fallback
