@@ -13,12 +13,28 @@ app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
 
 // Optimized CORS Configuration
-const allowedOrigins = ["http://localhost:3000", "http://localhost:5173"]; // Apne local frontend ports add karein
+// Custom frontend domain ho to Vercel par CORS_ORIGIN set karein (comma-separated bhi ho sakta hai)
+const allowedOrigins = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim()) : [])
+];
+
+function isAllowedOrigin(origin) {
+    if (!origin || allowedOrigins.includes(origin) || origin.startsWith("http://localhost:") || origin.includes(".vercel.app")) {
+        return true;
+    }
+    try {
+        return /(^|\.)draxvane\.com$/.test(new URL(origin).hostname);
+    } catch {
+        return false;
+    }
+}
 
 app.use(cors({
     origin: function (origin, callback) {
-        // 1. Local development, 2. No origin (like Postman), 3. Vercel deployment URLs
-        if (!origin || allowedOrigins.includes(origin) || origin.startsWith("http://localhost:") || origin.includes(".vercel.app")) {
+        // Local, Postman, Vercel URLs, jobpilot.draxvane.com / draxvane.com, aur CORS_ORIGIN
+        if (isAllowedOrigin(origin)) {
             callback(null, true);
         } else {
             console.log("Blocked by CORS:", origin); // Vercel logs mein check karne ke liye

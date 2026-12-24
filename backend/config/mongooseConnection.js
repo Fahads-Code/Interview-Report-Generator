@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+// Production mein config folder khali hone par node-config warning na de (MONGO_URI env se aati hai)
+process.env.SUPPRESS_NO_CONFIG_WARNING = process.env.SUPPRESS_NO_CONFIG_WARNING || "true";
 const config = require("config");
 const dotenv = require("dotenv");
 const debuger = require("debug")("development:mongoose");

@@ -1,8 +1,9 @@
 import axios from "axios";
+import { API_BASE_URL } from "../../../config/api";
 
-// Base URL ko badal kar sirf "/api" kar diya
+// VITE_API_URL set hone par deployed Vercel backend, warna same-origin "/api"
 const api = axios.create({
-    baseURL: "/api",
+    baseURL: API_BASE_URL,
     withCredentials: true
 })
 
