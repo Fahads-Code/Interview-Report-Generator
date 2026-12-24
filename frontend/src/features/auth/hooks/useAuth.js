@@ -48,17 +48,14 @@ export const useAuth = () => {
     }
 
     const handleLogout = async () => {
-        setloading(true);
         try {
-            const data = await logout();
+            await logout();
             setuser(null);
+            navigate("/");
         }
         catch (err) {
-            console.log(err)
-        }
-        finally {
-            setloading(false);
-
+            console.log(err);
+            throw err;
         }
     }
 

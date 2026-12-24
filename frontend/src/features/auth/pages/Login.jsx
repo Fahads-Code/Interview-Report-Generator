@@ -1,98 +1,73 @@
 import { useState } from "react"
 import { Link } from "react-router"
 import { useAuth } from "../hooks/useAuth"
+import AuthLayout from "../components/AuthLayout"
 
 const Login = () => {
-
   const { loading, handleLogin } = useAuth();
 
-  const [email, setemail] = useState("");
-  const [password, setpassword] = useState("");
-  const [error, setError] = useState(""); // Error state
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    setError(""); // Purana error remove
+    setError("");
 
     try {
       await handleLogin({ email, password });
-    } catch (err) {
+    } catch {
       setError("Invalid email or password");
     }
   }
 
   return (
-    <>
-      <main className="w-full h-screen flex items-center justify-center bg-gray-950">
-        <div className="bg-gray-900 p-10 rounded-2xl shadow-2xl w-full max-w-md">
-
-          <h1 className="text-4xl font-bold text-blue-400 mb-8">
-            Login Account
-          </h1>
-
-          <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
-
-            {/* Error Message */}
-            {
-              error && (
-                <div className="bg-red-500/20 border border-red-500 text-red-400 px-4 py-3 rounded-lg text-sm">
-                  {error}
-                </div>
-              )
-            }
-
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-300 text-sm font-medium">
-                Email
-              </label>
-
-              <input
-                type="email"
-                name="email"
-                onChange={(details) => {
-                  setemail(details.target.value);
-                }}
-                className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-400"
-                placeholder="Enter your email"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-300 text-sm font-medium">
-                Password
-              </label>
-
-              <input
-                type="password"
-                name="password"
-                onChange={(details) => {
-                  setpassword(details.target.value)
-                }}
-                className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-400"
-                placeholder="Enter your password"
-              />
-            </div>
-
-            <input
-              type="submit"
-              value={loading ? "Loading..." : "Login"}
-              disabled={loading}
-              className="bg-blue-500 hover:bg-blue-600 cursor-pointer text-white font-semibold py-3 rounded-lg transition-all duration-200 mt-2 disabled:opacity-50"
-            />
-
-          </form>
-
-          <p className="text-gray-500 text-sm text-center mt-6">
-            Don't have an account?
-            <span className="text-blue-400 cursor-pointer hover:underline ml-1">
-              <Link to={"/register"}>Register</Link>
-            </span>
-          </p>
-
+    <AuthLayout
+      eyebrow="WELCOME BACK"
+      title="Sign in to your account"
+      description="Pick up where you left off and keep building toward your next opportunity."
+      footer={<>Don't have an account? <Link to="/register">Create one</Link></>}
+    >
+      {error && <div className="auth-error" role="alert">{error}</div>}
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <div className="auth-field">
+          <label htmlFor="login-email">Email address</label>
+          <input
+            id="login-email"
+            type="email"
+            name="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            required
+          />
         </div>
-      </main>
-    </>
+
+        <div className="auth-field">
+          <label htmlFor="login-password">Password</label>
+          <input
+            id="login-password"
+            type="password"
+            name="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            required
+          />
+        </div>
+
+        <button className="auth-submit" type="submit" disabled={loading}>
+          {loading ? "Signing in..." : "Sign in"}
+          {!loading && (
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M4 10h12M10 4l6 6-6 6" />
+            </svg>
+          )}
+        </button>
+      </form>
+    </AuthLayout>
   )
 }
 

@@ -2,9 +2,11 @@ import { useState, useRef, useEffect } from "react";
 import { useInterview } from "../hooks/useInterview";
 import { useNavigate } from "react-router";
 import useTheme from "../hooks/useInterview";
+import { useAuth } from "../../auth/hooks/useAuth";
 
 const Home = () => {
   const { generateReport, reports, getReports } = useInterview();
+  const { handleLogout } = useAuth();
   useEffect(() => { getReports(); }, []);
 
 const [isDark, setIsDark] = useTheme();
@@ -13,10 +15,23 @@ const [isDark, setIsDark] = useTheme();
   const [isGenerating, setIsGenerating]       = useState(false);
   const [selfDescription, setSelfDescription] = useState("");
   const [sidebarOpen, setSidebarOpen]         = useState(true);
+  const [isLoggingOut, setIsLoggingOut]       = useState(false);
+  const [logoutError, setLogoutError]         = useState("");
   const fileInputRef = useRef(null);
   const [resumeFile, setResumeFile]   = useState(null);
   const [isDragging, setIsDragging]   = useState(false);
   const navigate = useNavigate();
+  const handleSignOut = async () => {
+    setLogoutError("");
+    setIsLoggingOut(true);
+    try {
+      await handleLogout();
+    } catch {
+      setLogoutError("Unable to sign out. Please try again.");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   const dk = isDark;
   const T = {
@@ -193,6 +208,11 @@ const [isDark, setIsDark] = useTheme();
 
         {/* Sidebar Footer — Theme Toggle */}
         <div style={{ padding:"10px 10px 14px", borderTop:`1px solid ${T.sidebarBorder}` }}>
+          {logoutError && (
+            <p role="alert" style={{ color:dk ? "#ff8a8a" : "#c93030", fontSize:"11px", lineHeight:1.4, margin:"0 8px 8px" }}>
+              {logoutError}
+            </p>
+          )}
           <button
             onClick={() => setIsDark(p => !p)}
             style={{ width:"100%", display:"flex", alignItems:"center", gap:"10px", padding:"8px 10px", borderRadius:"8px", border:"none", background:"none", color:T.bodyText, cursor:"pointer", fontSize:"13px", transition:"background 0.15s" }}
@@ -221,6 +241,25 @@ const [isDark, setIsDark] = useTheme();
                 <span style={{ color:T.bodyText }}>Dark mode</span>
               </>
             )}
+          </button>
+          <button
+            onClick={handleSignOut}
+            disabled={isLoggingOut}
+            style={{ width:"100%", display:"flex", alignItems:"center", gap:"10px", padding:"8px 10px", marginTop:"2px", borderRadius:"8px", border:"none", background:"none", color:T.bodyText, cursor:isLoggingOut ? "wait" : "pointer", fontSize:"13px", transition:"background 0.15s", opacity:isLoggingOut ? 0.7 : 1 }}
+            onMouseOver={e=>{if(!isLoggingOut)e.currentTarget.style.background=T.hoverBg}}
+            onMouseOut={e=>e.currentTarget.style.background="none"}
+          >
+            {isLoggingOut ? (
+              <svg className="animate-spin" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="9" strokeOpacity="0.3"/>
+                <path d="M21 12a9 9 0 0 0-9-9" strokeLinecap="round"/>
+              </svg>
+            ) : (
+              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path d="M10 17l5-5-5-5M15 12H3m9-9h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            )}
+            <span>{isLoggingOut ? "Signing out..." : "Sign out"}</span>
           </button>
         </div>
       </aside>

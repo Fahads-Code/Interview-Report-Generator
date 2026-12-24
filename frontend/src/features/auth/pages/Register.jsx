@@ -1,22 +1,22 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router"
 import { useAuth } from "../hooks/useAuth";
+import AuthLayout from "../components/AuthLayout";
 
 
 const Register = () => {
-
-  const navigate = useNavigate(); // useNavigate ek tool hai jo aapka React app code ko batata hai — "ab is route par chale jao" — bina user ke manually click kiye.
-  // "Khud jaana" matlab user ne kuch action liya (click, submit, type) → uski wajah se condition poori hui → tab code ne navigate kiya.
-
-  const [username, setusername] = useState("");
-  const [email, setemail] = useState("");
-  const [password, setpassword] = useState("");
+  const navigate = useNavigate();
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { loading, handleRegister } = useAuth();
-  const handleSubmit = async (details) => {
-    details.preventDefault();
-    setError("")
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError("");
+    setIsSubmitting(true);
     try {
       await handleRegister({ username, email, password });
       navigate("/");
@@ -26,73 +26,89 @@ const Register = () => {
         err.response?.data?.message || "Registration failed"
       );
     }
+    finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
     <>
-      <main className="w-full h-screen flex items-center justify-center bg-gray-950">
-        <div className="bg-gray-900 p-10 rounded-2xl shadow-2xl w-full max-w-md">
-
-          <h1 className="text-4xl font-bold text-blue-400 mb-8">Register Account</h1>
-
-          {
-            error && (
-              <div className="bg-red-500/20 border mb-4 border-red-500 text-red-400 px-4 py-3 rounded-lg text-sm">
-                {error}
-              </div>
-            )
-          }
-
-          <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-300 text-sm font-medium">Username</label>
-              <input
-                type="text"
-                name="username"
-                onChange={(details) => { setusername(details.target.value) }}
-                className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-400"
-                placeholder="Enter your Username"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-300 text-sm font-medium">Email</label>
-              <input
-                type="email"
-                name="email"
-                onChange={(details) => { setemail(details.target.value) }}
-                className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-400"
-                placeholder="Enter your email"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label className="text-gray-300 text-sm font-medium">Password</label>
-              <input
-                type="password"
-                name="password"
-                onChange={(details) => { setpassword(details.target.value) }}
-                className="bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-blue-400"
-                placeholder="Enter your password"
-              />
-            </div>
-
+      <AuthLayout
+        eyebrow="GET STARTED"
+        title="Create your account"
+        description="Set yourself up for more confident interviews and useful feedback."
+        footer={<>Already have an account? <Link to="/">Sign in</Link></>}
+      >
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        <form className="auth-form" onSubmit={handleSubmit} aria-busy={isSubmitting}>
+          <div className="auth-field">
+            <label htmlFor="register-username">Your name</label>
             <input
-              type="submit"
-              value="Register"
-              className="bg-blue-500 hover:bg-blue-600 cursor-pointer text-white font-semibold py-3 rounded-lg transition-all duration-200 mt-2"
+              id="register-username"
+              type="text"
+              name="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              placeholder="How should we address you?"
+              autoComplete="name"
+              required
             />
+          </div>
 
-          </form>
+          <div className="auth-field">
+            <label htmlFor="register-email">Email address</label>
+            <input
+              id="register-email"
+              type="email"
+              name="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+              required
+            />
+          </div>
 
-          <p className="text-gray-500 text-sm text-center mt-6">
-            If you have account?
-            <span className="text-blue-400 cursor-pointer hover:underline ml-1"><Link to={"/"}>Login</Link></span>
-          </p>
+          <div className="auth-field">
+            <label htmlFor="register-password">Password</label>
+            <input
+              id="register-password"
+              type="password"
+              name="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Create a password"
+              autoComplete="new-password"
+              required
+            />
+          </div>
 
+          <button className="auth-submit" type="submit" disabled={loading || isSubmitting}>
+            {isSubmitting ? (
+              <>
+                <span className="auth-button-spinner" aria-hidden="true" />
+                Creating account...
+              </>
+            ) : (
+              <>
+                Create account
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M4 10h12M10 4l6 6-6 6" />
+                </svg>
+              </>
+            )}
+          </button>
+        </form>
+      </AuthLayout>
+      {isSubmitting && (
+        <div className="auth-loading-overlay" role="status" aria-live="polite">
+          <div className="auth-loading-card">
+            <span className="auth-loading-spinner" aria-hidden="true" />
+            <strong>Creating your account</strong>
+            <span>Please wait while we get everything ready.</span>
+          </div>
         </div>
-      </main>
+      )}
     </>
   )
 }
