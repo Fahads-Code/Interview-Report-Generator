@@ -1,6 +1,31 @@
 const path = require("path");
 const fs = require("fs");
-const { PDFParse } = require("pdf-parse");
+const pdfjs = require("pdfjs-dist/legacy/build/pdf.js");
+const pdfParse = require("pdf-parse/lib/pdf-parse.js");
+
+// Modern PDFs bhi Node/Vercel par text extract karne ke liye pdfjs legacy + pdf-parse fallback
+async function extractPdfText(buffer) {
+    try {
+        const doc = await pdfjs.getDocument({
+            data: new Uint8Array(buffer),
+            useSystemFonts: true,
+            disableFontFace: true,
+            verbosity: 0
+        }).promise;
+        let text = "";
+        for (let i = 1; i <= doc.numPages; i++) {
+            const page = await doc.getPage(i);
+            const content = await page.getTextContent();
+            text += content.items.map((item) => item.str || "").join(" ") + "\n";
+        }
+        await doc.destroy();
+        return text.trim();
+    } catch (err) {
+        console.warn("pdfjs extraction failed, trying pdf-parse:", err.message);
+        const parsed = await pdfParse(buffer);
+        return (parsed.text || "").trim();
+    }
+}
 const { generateInterviewReport, generateResumePdf, normalizeReport } = require("../services/ai.service2");
 const interviewReportModel = require("../models/interviewReport");
 
@@ -12,17 +37,13 @@ async function interviewReport(req, res) {
             return res.status(400).json({ message: "Resume ya self description required hai" });
         }
 
-        let resumeContent = null;
+        let resumeText = "";
         if (req.file) {
-            const parser = new PDFParse({ data: req.file.buffer });
             try {
-                const parsed = await parser.getText();
-                resumeContent = { text: parsed.text || "" };
+                resumeText = await extractPdfText(req.file.buffer);
             } catch (parseErr) {
                 console.error("PDF Parse Error:", parseErr.message);
                 return res.status(400).json({ message: "Invalid PDF file. Please upload a valid PDF resume." });
-            } finally {
-                await parser.destroy();
             }
         }
 
@@ -33,7 +54,7 @@ async function interviewReport(req, res) {
         let interviewReportByAI;
         try {
             interviewReportByAI = normalizeReport(await generateInterviewReport({
-                resume: resumeContent?.text || "",
+                resume: resumeText,
                 selfDescription,
                 jobDescription
             }));
@@ -44,7 +65,7 @@ async function interviewReport(req, res) {
 
         const report = await interviewReportModel.create({
             user: req.user._id || req.user.id,
-            resume: resumeContent?.text || "",
+            resume: resumeText,
             jobDescription,
             selfDescription,
             matchScore: interviewReportByAI.matchScore,
